@@ -71,6 +71,8 @@ const STYLE = `
   .stream > * { display:block; --ha-card-border-radius:0; --ha-card-border-width:0;
     --ha-card-box-shadow:none; --ha-card-background:#000 }
   .grid > [role=button] { cursor:pointer }
+  /* HA's picture card cancels the touch, so on a phone a tap on it never reached the cell. */
+  .grid > [role=button] .stream { pointer-events:none }
   .grid > [role=button]:focus-visible { outline:2px solid var(--primary-color); outline-offset:-2px }
   .grid .name { position:absolute; right:8px; bottom:8px; padding:2px 8px; border-radius:10px;
     background:rgba(0,0,0,.55); color:#fff; font-size:12px; pointer-events:none }
@@ -225,6 +227,7 @@ class IntelbrasDvrCard extends HTMLElement {
     // The channel shown alone over the grid, and whether that tap is what opened full screen.
     this._solo = null;
     this._soloFull = false;
+    this._fromTap = false;
   }
 
   setConfig(config) {
@@ -352,11 +355,31 @@ class IntelbrasDvrCard extends HTMLElement {
     button.setAttribute("aria-label", button.title);
     button.querySelector("ha-icon").setAttribute(
       "icon", full ? "mdi:fullscreen-exit" : "mdi:fullscreen");
+    const left = this._wasFull && !full;
+    this._wasFull = full;
     if (!full && this._solo != null) {
       this._solo = null;
       this._soloFull = false;
       this._applySolo();
     }
+    if (left && this._fromTap) {
+      this._fromTap = false;
+      this._show("live");
+    }
+  }
+
+  // A tapped live camera opens in the camera view on the whole screen; Mosaico or leaving it brings the grid back.
+  _open(channel) {
+    this._show("rec", channel);
+    if (this._isFull()) return;
+    this._fromTap = true;
+    this._toggleFull();
+  }
+
+  _close() {
+    this._fromTap = false;
+    this._show("live");
+    if (this._isFull()) this._toggleFull();
   }
 
   // A tapped picture takes the whole screen; tapped again, the grid (and the screen) come back.
@@ -428,7 +451,7 @@ class IntelbrasDvrCard extends HTMLElement {
     bar.append(
       title,
       this._button("mdi:view-grid-outline", this._t("mosaic"),
-        () => (this._solo != null ? this._pick(null) : this._show("live")),
+        () => (this._fromTap ? this._close() : this._solo != null ? this._pick(null) : this._show("live")),
         { on: mosaic, cls: "mosaicbtn" }),
       this._button("mdi:cctv", this._t("camera"), () => this._show("rec", this._solo || undefined),
         { on: !mosaic, cls: "camerabtn" })
@@ -535,7 +558,8 @@ class IntelbrasDvrCard extends HTMLElement {
       cell = { key, entity: entityId, channel, el, badge, tag, live: null, layer: [], shown: null };
       const tap = () => {
         if (this._view === "rec" && !this._all) return;
-        this._pick(this._solo === cell.channel ? null : cell.channel);
+        if (this._view === "live") this._open(cell.channel);
+        else this._pick(this._solo === cell.channel ? null : cell.channel);
       };
       el.addEventListener("click", tap);
       el.addEventListener("keydown", (ev) => {

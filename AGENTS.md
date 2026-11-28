@@ -160,3 +160,12 @@
   full screen, Mosaico and Gravações in the dashboard card and prints the new stream asks per step.
 - Many test sessions in a row made the DVR answer 401 and the integration pause for 300 s: the
   recordings list comes back empty meanwhile (`DVR ... 401 — pausando 300s` in the log).
+- From 0.12.0 a tap on a live grid cell opens the Câmera view of that channel (`_open`) and enters
+  full screen if it was not there (`_fromTap`); Mosaico or leaving full screen brings the grid back
+  (`_close`, and the full-to-not-full edge in `_syncFullButton`, which also runs on every render).
+  The history grid keeps `_solo`, which holds the moment. Nothing reloads: the camera view reuses the cell.
+- HA's `picture-entity` card runs its action handler even with `tap_action: none`, and that handler
+  cancels `touchend`: on a phone a tap on the picture never became a `click` on the cell, so 0.11.0's
+  tap only ever worked with a mouse. Grid cells give the picture `pointer-events:none`. Element
+  `.click()` in a test hides this; tap with `page.touchscreen.tap` in a `hasTouch` context:
+  `~/ha-work/tools/pw-dvr-touch.mjs <WxH> <installed|local>`.
