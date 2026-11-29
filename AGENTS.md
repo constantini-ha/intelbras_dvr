@@ -169,3 +169,19 @@
   tap only ever worked with a mouse. Grid cells give the picture `pointer-events:none`. Element
   `.click()` in a test hides this; tap with `page.touchscreen.tap` in a `hasTouch` context:
   `~/ha-work/tools/pw-dvr-touch.mjs <WxH> <installed|local>`.
+- From 0.13.0 the camera view's live picture has an SD/HD switch (`.quality`, bottom right: the DVR
+  prints its clock top right). SD is the camera entity (substream, here 352x240 H.264 at 160 kbps). HD
+  is `intelbras_dvr/live/start`: `LiveHd` in `playback.py` runs ffmpeg on the main stream's RTSP
+  (here 960x1080 H.265 with no aspect flag, so played as is it is squeezed and H.265 does not play
+  everywhere) and serves 1080p H.264 HLS, 1 s segments, sliding window, through the same view as
+  recordings. One conversion per channel, shared; it stops `LIVE_IDLE_SECONDS` after the last
+  request (sweep every 10 s), so the card never stops it. Measured on the N100: superfast CRF 28 is
+  72% of one core and 2.8 Mbps; ultrafast CRF 26 was 64% and 5 Mbps.
+- HD loads invisible (`.hd.waiting`) over the SD picture, which keeps playing; at its first frame it
+  shows and the cell turns 16:9 (`.grid.hd`). SD under it is what makes SD/HD and Mosaico instant.
+  No first frame in `HD_START`, or frozen for `HD_STALL`, drops back to SD with a toast. The
+  choice is `localStorage["intelbras_dvr.quality"]`.
+- ffmpeg prints the input URL in its errors: `_watch` strips the credentials before logging. A test
+  that runs ffmpeg itself must not echo its command either (a `TimeoutExpired` prints it).
+- SD/HD test: `~/ha-work/tools/pw-dvr-hd.mjs <WxH>` (finger taps, HD resolution and time, SD video
+  identity, stream asks). Needs the server half installed (pre-release).

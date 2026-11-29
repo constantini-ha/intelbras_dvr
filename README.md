@@ -44,6 +44,12 @@ live, with the day's timeline under it; **Grid** shows every channel at once and
 a tap on any of them opens that camera. Admins also get the credentials form and
 an **Add to dashboard** button there.
 
+The **SD/HD** button on a live camera switches to the DVR's main stream. The DVR
+often sends it as H.265 at half width (1080N), so Home Assistant converts it to
+1080p H.264, which every browser plays in the right shape. That conversion uses
+about three quarters of one processor core while someone watches, and stops 30
+seconds after nobody does. The choice is remembered in that browser.
+
 The same view is a dashboard card. Pick **Intelbras DVR cameras** in the card
 picker, or write it by hand:
 

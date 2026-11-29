@@ -44,6 +44,13 @@ vivo, com a linha do tempo do dia embaixo; **Mosaico** mostra todos os canais de
 uma vez e um toque em qualquer um abre aquela câmera. Administradores também têm
 ali o formulário de credenciais e o botão **Adicionar ao painel**.
 
+O botão **SD/HD** numa câmera ao vivo troca para o stream principal do DVR. O
+DVR costuma mandá-lo em H.265 com metade da largura (1080N), então o Home
+Assistant converte para H.264 em 1080p, que toca em qualquer navegador e na
+proporção certa. A conversão usa uns três quartos de um núcleo do processador
+enquanto alguém assiste e para 30 segundos depois que ninguém assiste. A escolha
+fica guardada naquele navegador.
+
 A mesma tela é um card de dashboard. Escolha **Câmeras do DVR Intelbras** no
 seletor de cards, ou escreva à mão:
 

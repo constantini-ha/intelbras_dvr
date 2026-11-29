@@ -149,7 +149,7 @@ const STYLE = `
     padding:3px 9px; border-radius:10px; background:rgba(0,0,0,.55); color:#fff; font-size:12px;
     pointer-events:none }
   .badge::before { content:""; width:7px; height:7px; border-radius:50%; background:#ff4d4d }
-  .quality { position:absolute; right:8px; top:8px; display:none; min-height:32px; padding:0 12px;
+  .quality { position:absolute; right:8px; bottom:8px; display:none; min-height:32px; padding:0 12px;
     border-radius:16px; background:rgba(0,0,0,.55); color:#fff; font-size:12px; font-weight:600;
     letter-spacing:.04em }
   .rec.single .player.live > .quality { display:inline-flex }

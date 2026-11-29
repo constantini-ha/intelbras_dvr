@@ -51,7 +51,8 @@ WIDTHS = (640, 960)
 SPEEDS = (1, 2, 4, 8)
 # A faster speed is made here, at a steady frame rate, so the browser always plays at 1x.
 FAST_FPS = 15
-# Live HD is the main stream at 1080p and 15 fps: about 3/4 of one N100 core while someone watches.
+# Live HD is the main stream at 1080p and 15 fps: about 3/4 of one N100 core and 2.8 Mbps while someone
+# watches (superfast at CRF 28; ultrafast at 26 was 5 Mbps for the same processor).
 LIVE_WIDTH = 1920
 LIVE_FPS = 15
 LIVE_IDLE_SECONDS = 30
@@ -255,7 +256,7 @@ class LiveHd(Playback):
             "-hide_banner", "-loglevel", "error", "-nostdin",
             "-rtsp_transport", "tcp", "-timeout", "10000000", "-i", self.source,
             "-an", "-vf", f"fps={LIVE_FPS},{_scale(LIVE_WIDTH)}",
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "26",
+            "-c:v", "libx264", "-preset", "superfast", "-tune", "zerolatency", "-crf", "28",
             "-pix_fmt", "yuv420p", "-g", str(LIVE_FPS), "-sc_threshold", "0",
             "-f", "hls", "-hls_time", "1", "-hls_list_size", "6",
             "-hls_flags", "delete_segments+independent_segments",
