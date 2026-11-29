@@ -207,3 +207,14 @@
 - Recording sessions are not subscriptions: they convert at most `LEAD_SEGMENTS` ahead, then wait idle,
   and the sweep closes them `IDLE_SECONDS` after the last request.
 - Recording HD test: `~/ha-work/tools/pw-dvr-rechd.mjs <WxH>` (10 min back, SD→HD→SD, size and moment).
+- From 0.16.0 the camera view zooms like the DVR's app: pinch (touch events, `passive:false`), one finger
+  pans once zoomed, double tap toggles 2.5x at the point; a mouse uses ctrl + wheel (a trackpad pinch
+  sends that; one notch is capped near 1.3x), any wheel once zoomed, drag and double click. Up to 4x.
+  Only `.stream` holders and `.video` move (`--zoom`, `--zx`, `--zy` on the cell, shift as a fraction
+  of the cell so full screen keeps the framing); the badge, the hints and the SD/HD switch stay. The
+  zoomed state is the `data-zoomed` attribute because `_fillPlayer` overwrites `className`. Without
+  zoom the cell is `touch-action: pan-x pan-y`, so a finger still scrolls the dashboard; zoomed it is
+  `none`. Zoom survives SD/HD and live/recording, and `_syncSingle` resets it on another channel or view.
+- Touch test: `~/ha-work/tools/pw-dvr-zoom.mjs <WxH>` sends real two-finger pinches through CDP
+  `Input.dispatchTouchEvent` (`page.touchscreen` only taps); mouse: `pw-dvr-zoom-mouse.mjs`. Keep the
+  picture centred before wheel tests: under HA's header the event lands on the header.

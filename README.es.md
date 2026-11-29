@@ -53,6 +53,10 @@ después de un toque en HD, usa unas tres cuartas partes de un núcleo del
 procesador y se detiene en cuanto nadie mira (volvió a SD o al mosaico, cerró la
 app o la dejó en segundo plano).
 
+Haz el gesto de pinza en una cámara para hacer zoom (hasta 4x), arrastra para
+mirar alrededor y toca dos veces para volver; con mouse, Ctrl + rueda, arrastrar y
+doble clic.
+
 La misma vista es una tarjeta de panel. Elige **Cámaras del DVR Intelbras** en
 el selector de tarjetas, o escríbela a mano:
 

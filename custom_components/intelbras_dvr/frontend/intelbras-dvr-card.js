@@ -20,6 +20,8 @@ const LOADING_LOGO = "/static/images/home-assistant-logo-loading.svg";
 // and counts as dead once frozen this long.
 const HD_START = 25000;
 const HD_STALL = 12000;
+const ZOOM_MAX = 4;
+const ZOOM_TAP = 2.5;
 // That logo held still and in red; the instance only serves the animated one.
 const FAILED_LOGO = `<svg viewBox="0 0 120 120" aria-hidden="true">
   <g transform="matrix(1.5 0 0 1.5 -45 -14.45)">
@@ -151,6 +153,11 @@ const STYLE = `
   /* HD loads invisible over the SD picture, which keeps playing until HD has a frame. */
   .hd.waiting { opacity:0 }
   .hd > .video { position:absolute; inset:0; display:block; width:100%; height:100% }
+  /* Zoom moves only the pictures; the labels and the switch stay. Without zoom a finger scrolls the page. */
+  .rec.single .player { touch-action:pan-x pan-y }
+  .rec.single .player[data-zoomed] { touch-action:none; cursor:grab }
+  .rec.single .player > .stream, .rec.single .player > .video { transform-origin:0 0;
+    transform:translate(var(--zx, 0%), var(--zy, 0%)) scale(var(--zoom, 1)) }
   .chips { display:flex; gap:6px; padding:10px 12px 0; overflow-x:auto; scrollbar-width:none }
   .chips::-webkit-scrollbar { display:none }
   .pill { flex:none; min-height:36px; padding:0 14px; border-radius:18px; font-size:13px;
@@ -282,11 +289,11 @@ class IntelbrasDvrCard extends HTMLElement {
     document.addEventListener("keydown", this._onKey);
     if (this._hass && this._view === "rec" && !this._tick) this._startTick();
     if (this._lives.size && !this._liveTick) this._startLiveCheck();
-    if (this._parts) this._syncHd();
+    if (this._parts) this._syncSingle();
     // A phone that leaves the app stops HD at once; coming back to the camera resumes it.
     this._onVisible = () => {
       if (document.visibilityState === "hidden") this._dropHd();
-      else if (this._parts) this._syncHd();
+      else if (this._parts) this._syncSingle();
     };
     document.addEventListener("visibilitychange", this._onVisible);
   }
@@ -596,6 +603,7 @@ class IntelbrasDvrCard extends HTMLElement {
         ev.preventDefault();
         tap();
       });
+      this._wireZoom(cell);
       this._grid.append(el);
       this._cells.set(key, cell);
     }
@@ -728,7 +736,7 @@ class IntelbrasDvrCard extends HTMLElement {
   }
 
   _renderLive(body) {
-    this._syncHd();
+    this._syncSingle();
     const cameras = this._cameras();
     this._shown = cameras.join();
     this._grid.classList.add("live");
@@ -1151,11 +1159,12 @@ class IntelbrasDvrCard extends HTMLElement {
     if (!hook()) Promise.resolve(player.updateComplete).then(() => hook() || setTimeout(hook, 300));
   }
 
-  // The SD/HD switch of the camera view. Live HD is the main stream converted while watched; a
-  // recording in HD is the same download converted at 1920 instead of 960.
-  _syncHd() {
+  // What the single camera view adds: the SD/HD switch and its HD, and the zoom. Live HD is the main
+  // stream converted while watched; a recording in HD is the same download converted at 1920.
+  _syncSingle() {
     const parts = this._parts;
     const cell = parts && this._view === "rec" && !this._all ? parts.cell : null;
+    if (this._zoom && this._zoom.cell !== cell) this._setZoom(this._zoom.cell, 1, 0, 0);
     const live = !!cell && this._showsLive() && !!this._channelCamera(this._rec.channel);
     if (!this._qualityButton) {
       this._qualityButton = this._button("", "SD", (ev) => {
@@ -1173,12 +1182,144 @@ class IntelbrasDvrCard extends HTMLElement {
     this._paintQuality();
   }
 
+  _zoomable(cell, ev) {
+    return this._view === "rec" && !this._all && !!this._parts && this._parts.cell === cell &&
+      !(ev.target && ev.target.closest && ev.target.closest(".quality"));
+  }
+
+  _zoomOf(cell) {
+    const zoom = this._zoom && this._zoom.cell === cell ? this._zoom : { z: 1, x: 0, y: 0 };
+    return { z: zoom.z, x: zoom.x, y: zoom.y };
+  }
+
+  // x and y are the shift as a fraction of the cell, so a resize (full screen) keeps the framing.
+  _setZoom(cell, z, x, y) {
+    z = Math.min(ZOOM_MAX, Math.max(1, z));
+    if (z < 1.02) [z, x, y] = [1, 0, 0];
+    x = Math.min(0, Math.max(1 - z, x));
+    y = Math.min(0, Math.max(1 - z, y));
+    this._zoom = z > 1 ? { cell, z, x, y } : null;
+    const style = cell.el.style;
+    style.setProperty("--zoom", z);
+    style.setProperty("--zx", `${x * 100}%`);
+    style.setProperty("--zy", `${y * 100}%`);
+    cell.el.toggleAttribute("data-zoomed", z > 1);
+  }
+
+  // `from` is the zoom when the gesture began; the content point under `before` ends under `after`.
+  _zoomTo(cell, from, z, before, after) {
+    const rect = cell.el.getBoundingClientRect();
+    const px = (before[0] - rect.left - from.x * rect.width) / from.z;
+    const py = (before[1] - rect.top - from.y * rect.height) / from.z;
+    z = Math.min(ZOOM_MAX, Math.max(1, z));
+    this._setZoom(cell, z, (after[0] - rect.left - z * px) / rect.width,
+      (after[1] - rect.top - z * py) / rect.height);
+  }
+
+  _wireZoom(cell) {
+    const el = cell.el;
+    let gesture = null;
+    let lastTap = null;
+    const points = (ev) => [...ev.touches].map((touch) => [touch.clientX, touch.clientY]);
+    const mid = (pts) => [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2];
+    const dist = (pts) => Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) || 1;
+    const begin = (ev) => {
+      gesture = { from: this._zoomOf(cell), pts: points(ev), at: Date.now(), moved: gesture ? gesture.moved : false };
+    };
+    el.addEventListener("touchstart", (ev) => {
+      if (!this._zoomable(cell, ev)) return;
+      this._touchedAt = Date.now();
+      begin(ev);
+      if (ev.touches.length > 1) ev.preventDefault();
+    }, { passive: false });
+    el.addEventListener("touchmove", (ev) => {
+      if (!gesture || !this._zoomable(cell, ev)) return;
+      const pts = points(ev);
+      const { from } = gesture;
+      if (pts.length > 1 && gesture.pts.length > 1) {
+        ev.preventDefault();
+        gesture.moved = true;
+        this._zoomTo(cell, from, from.z * dist(pts) / dist(gesture.pts), mid(gesture.pts), mid(pts));
+      } else if (pts.length === 1 && from.z > 1) {
+        ev.preventDefault();
+        const [dx, dy] = [pts[0][0] - gesture.pts[0][0], pts[0][1] - gesture.pts[0][1]];
+        if (Math.hypot(dx, dy) > 8) gesture.moved = true;
+        const rect = el.getBoundingClientRect();
+        this._setZoom(cell, from.z, from.x + dx / rect.width, from.y + dy / rect.height);
+      } else if (pts.length === 1 && Math.hypot(pts[0][0] - gesture.pts[0][0], pts[0][1] - gesture.pts[0][1]) > 8) {
+        gesture.moved = true;
+      }
+    }, { passive: false });
+    el.addEventListener("touchend", (ev) => {
+      if (!gesture) return;
+      // One finger lifted from a pinch: the other one pans from here.
+      if (ev.touches.length) {
+        begin(ev);
+        return;
+      }
+      const tap = !gesture.moved && gesture.pts.length === 1 && Date.now() - gesture.at < 300;
+      const point = gesture.pts[0];
+      gesture = null;
+      if (!tap) {
+        lastTap = null;
+        return;
+      }
+      if (lastTap && Date.now() - lastTap.at < 320 &&
+          Math.hypot(point[0] - lastTap.point[0], point[1] - lastTap.point[1]) < 40) {
+        ev.preventDefault();
+        lastTap = null;
+        this._toggleZoom(cell, point);
+      } else {
+        lastTap = { at: Date.now(), point };
+      }
+    });
+    el.addEventListener("touchcancel", () => { gesture = null; });
+    // A mouse: ctrl + wheel (a trackpad pinch) or any wheel once zoomed, double click, drag.
+    el.addEventListener("wheel", (ev) => {
+      if (!this._zoomable(cell, ev) || (!ev.ctrlKey && !this._zoom)) return;
+      ev.preventDefault();
+      const from = this._zoomOf(cell);
+      const point = [ev.clientX, ev.clientY];
+      // A mouse notch is about 100, a trackpad pinch a few units per event: about 1.3x a notch at most.
+      const delta = Math.max(-25, Math.min(25, ev.deltaY));
+      this._zoomTo(cell, from, from.z * Math.exp(-delta * 0.01), point, point);
+    }, { passive: false });
+    el.addEventListener("dblclick", (ev) => {
+      if (!this._zoomable(cell, ev) || Date.now() - (this._touchedAt || 0) < 1000) return;
+      this._toggleZoom(cell, [ev.clientX, ev.clientY]);
+    });
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType !== "mouse" || ev.button !== 0 || !this._zoom || !this._zoomable(cell, ev)) return;
+      const start = { from: this._zoomOf(cell), x: ev.clientX, y: ev.clientY };
+      el.setPointerCapture(ev.pointerId);
+      const move = (e) => {
+        const rect = el.getBoundingClientRect();
+        this._setZoom(cell, start.from.z, start.from.x + (e.clientX - start.x) / rect.width,
+          start.from.y + (e.clientY - start.y) / rect.height);
+      };
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up);
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+    });
+  }
+
+  _toggleZoom(cell, point) {
+    const from = this._zoomOf(cell);
+    if (from.z > 1) this._setZoom(cell, 1, 0, 0);
+    else this._zoomTo(cell, from, ZOOM_TAP, point, point);
+  }
+
   _toggleQuality() {
     this._quality = this._quality === "hd" ? "sd" : "hd";
     const rec = this._rec;
     // A recording starts over at the same moment, converted at the other size.
     if (rec.at != null && rec.cursor != null) this._playAt(rec.cursor);
-    else this._syncHd();
+    else this._syncSingle();
   }
 
   _paintQuality() {
@@ -1514,7 +1655,7 @@ class IntelbrasDvrCard extends HTMLElement {
       }
     }
     if (!camera) this._paint(cell, null, nodes);
-    this._syncHd();
+    this._syncSingle();
     if (this._all) for (const other of this._others) this._fillOther(other);
     this._syncControls();
   }

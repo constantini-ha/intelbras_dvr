@@ -52,6 +52,9 @@ in SD: the live conversion runs only after a tap on HD, uses about three quarter
 one processor core, and stops as soon as nobody watches (back to SD or the grid,
 the app closed or sent to the background).
 
+Pinch a camera to zoom in (up to 4x), drag to look around and double tap to go
+back; with a mouse, ctrl + wheel, drag and double click.
+
 The same view is a dashboard card. Pick **Intelbras DVR cameras** in the card
 picker, or write it by hand:
 

@@ -53,6 +53,10 @@ um toque em HD, usa uns três quartos de um núcleo do processador e para assim 
 ninguém assiste (voltou para SD ou para o mosaico, fechou o app ou deixou em
 segundo plano).
 
+Faça o movimento de pinça numa câmera para dar zoom (até 4x), arraste para olhar
+em volta e toque duas vezes para voltar; com mouse, Ctrl + roda, arrastar e duplo
+clique.
+
 A mesma tela é um card de dashboard. Escolha **Câmeras do DVR Intelbras** no
 seletor de cards, ou escreva à mão:
 
