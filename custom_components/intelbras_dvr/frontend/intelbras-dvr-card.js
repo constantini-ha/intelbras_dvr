@@ -7,6 +7,7 @@ const RATES = [1, 2, 4, 8];
 // Four conversions at 4x take the whole N100; at 2x they use about half of it.
 const RATES_ALL = [1, 2];
 const SMALL_WIDTH = 640;
+const HD_WIDTH = 1920;
 // A paused recording is dropped by the server after a while; past this it is asked for again.
 const PAUSE_LIMIT = 240000;
 const DAY = 86400;
@@ -143,7 +144,7 @@ const STYLE = `
   .quality { position:absolute; right:8px; bottom:8px; display:none; min-height:32px; padding:0 12px;
     border-radius:16px; background:rgba(0,0,0,.55); color:#fff; font-size:12px; font-weight:600;
     letter-spacing:.04em }
-  .rec.single .player.live > .quality { display:inline-flex }
+  .rec.single .player > .quality { display:inline-flex }
   .quality.on { background:var(--primary-color); color:var(--text-primary-color) }
   .quality.busy { animation:hd-wait .8s ease-in-out infinite alternate }
   @keyframes hd-wait { to { opacity:.45 } }
@@ -281,11 +282,11 @@ class IntelbrasDvrCard extends HTMLElement {
     document.addEventListener("keydown", this._onKey);
     if (this._hass && this._view === "rec" && !this._tick) this._startTick();
     if (this._lives.size && !this._liveTick) this._startLiveCheck();
-    if (this._parts) this._syncHd(this._hdCell());
+    if (this._parts) this._syncHd();
     // A phone that leaves the app stops HD at once; coming back to the camera resumes it.
     this._onVisible = () => {
       if (document.visibilityState === "hidden") this._dropHd();
-      else if (this._parts) this._syncHd(this._hdCell());
+      else if (this._parts) this._syncHd();
     };
     document.addEventListener("visibilitychange", this._onVisible);
   }
@@ -727,7 +728,7 @@ class IntelbrasDvrCard extends HTMLElement {
   }
 
   _renderLive(body) {
-    this._syncHd(null);
+    this._syncHd();
     const cameras = this._cameras();
     this._shown = cameras.join();
     this._grid.classList.add("live");
@@ -908,8 +909,9 @@ class IntelbrasDvrCard extends HTMLElement {
     const at = Math.max(0, Math.floor(inside ? second : next[0]));
     // A moment the player already holds is only a jump inside the same video.
     const video = this._video();
+    const hd = !this._all && this._quality === "hd";
     if (video && rec.url && rec.at != null && at >= rec.at && rec.speed === rec.rate &&
-        video.seekable.length) {
+        rec.hd === hd && video.seekable.length) {
       const offset = this._offsetOf(at);
       if (offset <= video.seekable.end(video.seekable.length - 1) - 2) {
         video.currentTime = offset;
@@ -921,7 +923,7 @@ class IntelbrasDvrCard extends HTMLElement {
       }
     }
     this._stop();
-    Object.assign(rec, { at, cursor: at, speed: rec.rate });
+    Object.assign(rec, { at, cursor: at, speed: rec.rate, hd });
     this._fillPlayer();
     this._follow();
     const ask = this._ask;
@@ -932,7 +934,7 @@ class IntelbrasDvrCard extends HTMLElement {
       second: Math.min(at, DAY - 1),
       length: WINDOW,
       ...(rec.speed > 1 ? { speed: rec.speed } : {}),
-      ...(this._all ? { width: SMALL_WIDTH } : {}),
+      ...(this._all ? { width: SMALL_WIDTH } : hd ? { width: HD_WIDTH } : {}),
       ...(rec.entry ? { entry_id: rec.entry } : {}),
     });
     const address = (url) => new URL(url, this._hass.hassUrl ? this._hass.hassUrl() : location.origin).href;
@@ -1149,14 +1151,12 @@ class IntelbrasDvrCard extends HTMLElement {
     if (!hook()) Promise.resolve(player.updateComplete).then(() => hook() || setTimeout(hook, 300));
   }
 
-  _hdCell() {
+  // The SD/HD switch of the camera view. Live HD is the main stream converted while watched; a
+  // recording in HD is the same download converted at 1920 instead of 960.
+  _syncHd() {
     const parts = this._parts;
-    const live = parts && !this._all && this._showsLive() && this._channelCamera(this._rec.channel);
-    return live ? parts.cell : null;
-  }
-
-  // The SD/HD switch on the camera view's live picture; HD is the main stream at 1080p.
-  _syncHd(cell) {
+    const cell = parts && this._view === "rec" && !this._all ? parts.cell : null;
+    const live = !!cell && this._showsLive() && !!this._channelCamera(this._rec.channel);
     if (!this._qualityButton) {
       this._qualityButton = this._button("", "SD", (ev) => {
         ev.stopPropagation();
@@ -1166,7 +1166,7 @@ class IntelbrasDvrCard extends HTMLElement {
     const button = this._qualityButton;
     if (!cell) button.remove();
     else if (button.parentNode !== cell.el) cell.el.append(button);
-    const channel = cell && this._quality === "hd" ? this._rec.channel : null;
+    const channel = live && this._quality === "hd" ? this._rec.channel : null;
     const hd = this._hd;
     if (hd && (hd.cell !== cell || hd.channel !== channel)) this._dropHd();
     if (channel != null && !this._hd) this._openHd(cell, channel);
@@ -1175,7 +1175,10 @@ class IntelbrasDvrCard extends HTMLElement {
 
   _toggleQuality() {
     this._quality = this._quality === "hd" ? "sd" : "hd";
-    this._syncHd(this._hdCell());
+    const rec = this._rec;
+    // A recording starts over at the same moment, converted at the other size.
+    if (rec.at != null && rec.cursor != null) this._playAt(rec.cursor);
+    else this._syncHd();
   }
 
   _paintQuality() {
@@ -1183,8 +1186,9 @@ class IntelbrasDvrCard extends HTMLElement {
     if (!button) return;
     const hd = this._hd;
     button.querySelector("span").textContent = this._quality === "hd" ? "HD" : "SD";
-    button.classList.toggle("on", !!hd && hd.ready);
-    button.classList.toggle("busy", !!hd && !hd.ready);
+    const recording = this._rec.at != null;
+    button.classList.toggle("on", this._quality === "hd" && (recording || (!!hd && hd.ready)));
+    button.classList.toggle("busy", !recording && !!hd && !hd.ready);
     button.title = this._t(this._quality === "hd" ? "quality_hd" : "quality_sd");
     button.setAttribute("aria-label", button.title);
   }
@@ -1510,7 +1514,7 @@ class IntelbrasDvrCard extends HTMLElement {
       }
     }
     if (!camera) this._paint(cell, null, nodes);
-    this._syncHd(camera && !this._all ? cell : null);
+    this._syncHd();
     if (this._all) for (const other of this._others) this._fillOther(other);
     this._syncControls();
   }

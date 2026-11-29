@@ -48,7 +48,10 @@ MAX_WINDOW = 3600
 _LOAD_FMT = "%Y-%m-%d %H:%M:%S"
 _FILE_RE = re.compile(r"^(index\.m3u8|s(\d{5})\.ts)$")
 # 1080N recordings are half as wide as they should be, so those go out as 960x540.
-WIDTHS = (640, 960)
+WIDTHS = (640, 960, 1920)
+# HD recordings have four times the pixels: superfast at CRF 28 halves what ultrafast at 26 sends and
+# still converts 4.7x faster than it plays on the N100 (2.6x at 8x).
+HD_WIDTH = 1920
 SPEEDS = (1, 2, 4, 8)
 # A faster speed is made here, at a steady frame rate, so the browser always plays at 1x.
 FAST_FPS = 15
@@ -133,7 +136,8 @@ class Playback:
             "-an", "-vf", _filters(self.width, self.speed),
             # A grid is several conversions at once: one core each, so they do not pile up.
             *(("-threads", "1") if self.width < 960 else ()),
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+            "-c:v", "libx264",
+            *(("-preset", "superfast", "-crf", "28") if self.width >= HD_WIDTH else ("-preset", "ultrafast", "-crf", "26")),
             "-pix_fmt", "yuv420p", "-sc_threshold", "0",
             "-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_SECONDS})",
             "-f", "hls", "-hls_time", str(SEGMENT_SECONDS), "-hls_list_size", "0",
