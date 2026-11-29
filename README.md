@@ -44,10 +44,11 @@ live, with the day's timeline under it; **Grid** shows every channel at once and
 a tap on any of them opens that camera. Admins also get the credentials form and
 an **Add to dashboard** button there.
 
-The **SD/HD** button on a live camera switches to the DVR's main stream. The DVR
+The **SD/HD** button in the camera view switches live pictures to the DVR's main
+stream and converts recordings at 1080 lines instead of 540, at any speed. The DVR
 often sends it as H.265 at half width (1080N), so Home Assistant converts it to
 H.264 at 1080 lines, the same shape as SD, which every browser plays. A camera always opens
-in SD: the conversion runs only after a tap on HD, uses about three quarters of
+in SD: the live conversion runs only after a tap on HD, uses about three quarters of
 one processor core, and stops as soon as nobody watches (back to SD or the grid,
 the app closed or sent to the background).
 

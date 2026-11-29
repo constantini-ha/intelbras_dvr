@@ -44,10 +44,11 @@ vivo, con la línea de tiempo del día debajo; **Mosaico** muestra todos los
 canales a la vez y un toque en cualquiera abre esa cámara. Los administradores
 también tienen ahí el formulario de credenciales y el botón **Añadir al panel**.
 
-El botón **SD/HD** en una cámara en vivo cambia al stream principal del DVR. El
+El botón **SD/HD** en la vista Cámara cambia el en vivo al stream principal del DVR
+y convierte las grabaciones con 1080 líneas en lugar de 540, a cualquier velocidad. El
 DVR suele enviarlo en H.265 con la mitad del ancho (1080N), así que Home
 Assistant lo convierte a H.264 con 1080 líneas, con el mismo formato que el SD,
-que se reproduce en cualquier navegador. La cámara siempre abre en SD: la conversión solo corre
+que se reproduce en cualquier navegador. La cámara siempre abre en SD: la conversión en vivo solo corre
 después de un toque en HD, usa unas tres cuartas partes de un núcleo del
 procesador y se detiene en cuanto nadie mira (volvió a SD o al mosaico, cerró la
 app o la dejó en segundo plano).

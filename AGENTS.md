@@ -198,3 +198,12 @@
   that runs ffmpeg itself must not echo its command either (a `TimeoutExpired` prints it).
 - SD/HD test: `~/ha-work/tools/pw-dvr-hd.mjs <WxH>` (finger taps, HD resolution and time, SD video
   identity, stream asks). Needs the server half installed (pre-release).
+- From 0.15.0 the SD/HD switch also covers recordings in the camera view (`.rec.single .player > .quality`).
+  A recording in HD is the same download converted at `width: 1920` (`HD_WIDTH`), with superfast CRF 28;
+  SD stays 960 with ultrafast CRF 26. Measured on a real 2 min stretch (960x1080 H.265, 30 fps): HD
+  converts 4.7x faster than it plays at 1x, 6.2x at 2x, 4.1x at 4x, 2.6x at 8x, so every speed
+  stays. Switching restarts the recording at the cursor (`_playAt`); `rec.hd` keeps a jump inside the
+  running video from reusing a session of the other size. The history grid stays at 640.
+- Recording sessions are not subscriptions: they convert at most `LEAD_SEGMENTS` ahead, then wait idle,
+  and the sweep closes them `IDLE_SECONDS` after the last request.
+- Recording HD test: `~/ha-work/tools/pw-dvr-rechd.mjs <WxH>` (10 min back, SD→HD→SD, size and moment).
