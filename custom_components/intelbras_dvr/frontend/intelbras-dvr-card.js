@@ -41,7 +41,11 @@ const SPANS = [
 ];
 
 const STYLE = `
-  :host { display:block }
+  /* The picture area takes the theme's colors; only full screen stays black, like a player. */
+  :host { display:block; --screen:var(--secondary-background-color, #e5e5e5);
+    --screen-text:var(--secondary-text-color); --screen-strong:var(--primary-text-color) }
+  :host(.full), :host(:fullscreen) { --screen:#000; --screen-text:rgba(255,255,255,.78);
+    --screen-strong:rgba(255,255,255,.9) }
   [hidden] { display:none !important }
   ha-card { overflow:hidden; display:flex; flex-direction:column; container-type:inline-size }
   :host(.full) { position:fixed; inset:0; z-index:9999; width:100%; height:100%; max-width:none;
@@ -66,17 +70,17 @@ const STYLE = `
   :host(.full) .bar button:not(.on), :host(:fullscreen) .bar button:not(.on) { color:#fff }
   @container (max-width: 369px) { .bar button span { display:none } .bar button { padding:0 8px } }
   /* The pictures never get taller than the window: on a wide screen they stop growing. */
-  .wrap { background:#000; flex:1; min-height:0; display:flex; flex-direction:column;
+  .wrap { background:var(--screen); flex:1; min-height:0; display:flex; flex-direction:column;
     justify-content:center }
   /* Fixed 3:2 cells and a plain max-width: Safari left black bands under the pictures. */
-  .grid { display:grid; gap:3px; background:#000; box-sizing:border-box; margin:0 auto; width:100%;
+  .grid { display:grid; gap:3px; background:var(--screen); box-sizing:border-box; margin:0 auto; width:100%;
     max-width:calc(max(200px, 100vh - var(--chrome, 150px)) * var(--aspect, 1.5) * var(--ratio, 1)) }
-  .cell { position:relative; background:#000; overflow:hidden; min-width:0; aspect-ratio:3/2 }
+  .cell { position:relative; background:var(--screen); overflow:hidden; min-width:0; aspect-ratio:3/2 }
   .stream { position:relative; container-type:inline-size }
   .cell > .stream, .player.live > .stream { position:absolute; inset:0; display:flex;
     flex-direction:column; justify-content:center }
   .stream > * { display:block; --ha-card-border-radius:0; --ha-card-border-width:0;
-    --ha-card-box-shadow:none; --ha-card-background:#000 }
+    --ha-card-box-shadow:none; --ha-card-background:var(--screen) }
   .grid > [role=button] { cursor:pointer }
   /* HA's picture card cancels the touch, so on a phone a tap on it never reached the cell. */
   .grid > [role=button] .stream { pointer-events:none }
@@ -111,7 +115,7 @@ const STYLE = `
     .rec .grid { --chrome:345px }
     .rec.single .grid { --chrome:380px }
   }
-  .player { position:relative; background:#000; aspect-ratio:16/9; overflow:hidden; min-width:0 }
+  .player { position:relative; background:var(--screen); aspect-ratio:16/9; overflow:hidden; min-width:0 }
   .player > .video { position:absolute; inset:0; display:block; width:100%; height:100% }
   .rec .grid.live > .player { aspect-ratio:3/2 }
   /* One picture fills the grid; the others keep playing under it, so going back costs nothing. */
@@ -119,19 +123,19 @@ const STYLE = `
   .grid.solo > :not([data-picked]) { position:absolute; inset:0; z-index:0 }
   .grid.solo > [data-picked] { z-index:1 }
   .hint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
-    padding:16px; text-align:center; color:rgba(255,255,255,.78); font-size:14px }
+    padding:16px; text-align:center; color:var(--screen-text); font-size:14px }
   .player { container-type:inline-size }
-  .hint.busy { flex-direction:column; gap:10px; background:#000; font-size:13px;
+  .hint.busy { flex-direction:column; gap:10px; background:var(--screen); font-size:13px;
     animation:busy-in .25s ease-out both }
   .hint.busy img { width:64px; height:64px }
-  .hint.fail { flex-direction:column; gap:10px; background:#000; font-size:13px; line-height:1.3;
+  .hint.fail { flex-direction:column; gap:10px; background:var(--screen); font-size:13px; line-height:1.3;
     animation:busy-in .25s ease-out both }
   .hint.fail svg { width:60px; height:60px; overflow:visible }
   .hint.fail .house { fill:var(--error-color, #db4437) }
   .hint.fail .mark { fill:none; stroke:#f2f4f9; stroke-width:6; stroke-linecap:round }
   .hint.fail .dot { fill:#f2f4f9 }
-  .hint.fail strong { margin-top:2px; font-weight:500; color:rgba(255,255,255,.9) }
-  .hint.fail span { margin-top:-6px; font-size:12px; color:rgba(255,255,255,.6) }
+  .hint.fail strong { margin-top:2px; font-weight:500; color:var(--screen-strong) }
+  .hint.fail span { margin-top:-6px; font-size:12px; color:var(--screen-text) }
   /* Room for the camera name in the corner. */
   .cell .hint.fail, .player .hint.fail { padding-bottom:30px }
   @keyframes busy-in { from { opacity:0 } }

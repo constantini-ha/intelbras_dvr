@@ -218,3 +218,7 @@
 - Touch test: `~/ha-work/tools/pw-dvr-zoom.mjs <WxH>` sends real two-finger pinches through CDP
   `Input.dispatchTouchEvent` (`page.touchscreen` only taps); mouse: `pw-dvr-zoom-mouse.mjs`. Keep the
   picture centred before wheel tests: under HA's header the event lands on the header.
+- From 0.16.1 the picture area outside full screen (gaps, loader, "no picture", side bands) uses
+  `--screen` = the theme's `--secondary-background-color`; full screen keeps black like a player. The
+  owner complained the loader was black on his light theme. Test: `~/ha-work/tools/pw-dvr-loading.mjs`
+  draws the veils over the cells (the live video comes over the websocket, so routes cannot hold it).
