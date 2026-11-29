@@ -20,6 +20,10 @@ const LOADING_LOGO = "/static/images/home-assistant-logo-loading.svg";
 // and counts as dead once frozen this long.
 const HD_START = 25000;
 const HD_STALL = 12000;
+// A recording still for this long waits, paused, until this many seconds are ready ahead: at 8x the DVR
+// hands the recording over at about the speed it plays, and a player left alone freezes on its own.
+const HOLD_AFTER = 2000;
+const REFILL = 6;
 const ZOOM_MAX = 4;
 const ZOOM_TAP = 2.5;
 // That logo held still and in red; the instance only serves the animated one.
@@ -151,6 +155,9 @@ const STYLE = `
     border-radius:16px; background:rgba(0,0,0,.55); color:#fff; font-size:12px; font-weight:600;
     letter-spacing:.04em }
   .rec.single .player > .quality { display:inline-flex }
+  .rec.single .player:has(.hint.busy) > .quality { display:none }
+  /* A stalled recording keeps its last picture, dimmed, under the loader. */
+  .hint.busy.over { background:color-mix(in srgb, var(--screen) 60%, transparent) }
   .quality.on { background:var(--primary-color); color:var(--text-primary-color) }
   .quality.busy { animation:hd-wait .8s ease-in-out infinite alternate }
   @keyframes hd-wait { to { opacity:.45 } }
@@ -898,6 +905,7 @@ class IntelbrasDvrCard extends HTMLElement {
   }
 
   async _playAt(second) {
+    this._clearStall();
     const rec = this._rec;
     const ranges = rec.ranges || [];
     const today = this._isToday();
@@ -1000,6 +1008,7 @@ class IntelbrasDvrCard extends HTMLElement {
   _togglePause() {
     const rec = this._rec;
     if (rec.at == null) return;
+    this._clearStall();
     const video = this._video();
     if (rec.paused) {
       if (!video || Date.now() - this._pausedAt > PAUSE_LIMIT) {
@@ -1043,11 +1052,12 @@ class IntelbrasDvrCard extends HTMLElement {
   _syncOthers(slack = 3) {
     const rec = this._rec;
     if (rec.at == null || rec.cursor == null) return;
+    const held = rec.paused || !!(this._stall && this._stall.veil);
     for (const other of this._others) {
       const video = this._video(other.player);
       if (!video || other.at == null) continue;
       this._holdRate(video, other.player);
-      if (rec.paused) {
+      if (held) {
         if (!video.paused) video.pause();
       } else if (video.paused && video.readyState > 1) {
         video.play().catch(() => {});
@@ -1477,8 +1487,49 @@ class IntelbrasDvrCard extends HTMLElement {
         if (next < DAY) (this._isToday() ? this._refreshRanges() : Promise.resolve()).then(() => this._playAt(next));
         return;
       }
+      this._watchStall(video);
     }
     this._follow();
+  }
+
+  _watchStall(video) {
+    const player = this._player;
+    const now = Date.now();
+    const time = video.currentTime || 0;
+    let stall = this._stall;
+    if (!stall || stall.player !== player) stall = this._stall = { player, time, moved: 0, since: 0, veil: null };
+    if (!stall.veil) {
+      if (time !== stall.time) Object.assign(stall, { time, moved: now, since: 0 });
+      else if (stall.moved && now - stall.moved >= HOLD_AFTER) this._holdStall(stall, video, now);
+      return;
+    }
+    const ends = [video.buffered, video.seekable].filter((r) => r.length).map((r) => r.end(r.length - 1));
+    if (Math.max(0, ...ends) - time >= REFILL) {
+      this._clearStall();
+      video.play().catch(() => {});
+    } else if (now - stall.since > STALL) {
+      this._clearStall();
+      this._playAt(this._rec.cursor);
+    }
+  }
+
+  _holdStall(stall, video, now) {
+    const cell = this._parts && this._parts.cell;
+    if (!cell) return;
+    stall.since = stall.since || now;
+    stall.veil = this._busy();
+    stall.veil.classList.add("over");
+    cell.badge.before(stall.veil);
+    cell.layer.push(stall.veil);
+    video.pause();
+  }
+
+  _clearStall() {
+    const stall = this._stall;
+    if (!stall || !stall.veil) return;
+    stall.veil.remove();
+    stall.veil = null;
+    stall.moved = Date.now();
   }
 
   // Today keeps growing, so the recorded stretch is drawn again from time to time.

@@ -222,3 +222,16 @@
   `--screen` = the theme's `--secondary-background-color`; full screen keeps black like a player. The
   owner complained the loader was black on his light theme. Test: `~/ha-work/tools/pw-dvr-loading.mjs`
   draws the veils over the cells (the live video comes over the websocket, so routes cannot hold it).
+- 0.16.2, measured 29/11 with the Umbrel on Wi-Fi: the main recording is about 2 Mbps (960x1080 H.265,
+  30 fps, keyframe every 2 s) and `loadfile.cgi` hands it over at 18-24 Mbps on one connection (25-33
+  with two or three in parallel, shared unevenly; `subtype=1` answers 400). 8x needs about 17 Mbps, so a
+  session at 8x makes only 1.0-1.4x real time in SD or HD (HD from a local file: 1.85x, the processor is
+  not the limit). The player then hit the end of the playlist and froze (the owner saw it in HD at 8x).
+  `_watchStall`: a recording still for `HOLD_AFTER` gets the loader over its dimmed picture
+  (`.hint.busy.over`), is paused, and plays again once `REFILL` seconds are ready (`buffered` or
+  `seekable` end); still stuck after `STALL` asks the server again from the cursor. Any jump,
+  pause or new session clears it (`_clearStall`). The SD/HD switch hides whenever a loader covers the
+  picture (`.player:has(.hint.busy) > .quality`). Test: `~/ha-work/tools/pw-dvr-stall.mjs` freezes the
+  playlist through a route (recordings are plain HTTP, unlike the live websocket);
+  `pw-dvr-live-loading.mjs` paints the live veil by hand. A cable to the Umbrel is the likely fix for
+  the bandwidth; not verified.
