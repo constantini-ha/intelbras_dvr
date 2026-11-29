@@ -159,8 +159,6 @@ const STYLE = `
   /* HD loads invisible over the SD picture, which keeps playing until HD has a frame. */
   .hd.waiting { opacity:0 }
   .hd > .video { position:absolute; inset:0; display:block; width:100%; height:100% }
-  .rec .grid.live.hd { --aspect:1.7778 }
-  .rec .grid.live.hd > .player { aspect-ratio:16/9 }
   .chips { display:flex; gap:6px; padding:10px 12px 0; overflow-x:auto; scrollbar-width:none }
   .chips::-webkit-scrollbar { display:none }
   .pill { flex:none; min-height:36px; padding:0 14px; border-radius:18px; font-size:13px;
@@ -1191,7 +1189,6 @@ class IntelbrasDvrCard extends HTMLElement {
     button.classList.toggle("busy", !!hd && !hd.ready);
     button.title = this._t(this._quality === "hd" ? "quality_hd" : "quality_sd");
     button.setAttribute("aria-label", button.title);
-    this._grid.classList.toggle("hd", !!hd && hd.ready);
   }
 
   async _openHd(cell, channel) {

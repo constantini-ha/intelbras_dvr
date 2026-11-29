@@ -46,8 +46,8 @@ también tienen ahí el formulario de credenciales y el botón **Añadir al pane
 
 El botón **SD/HD** en una cámara en vivo cambia al stream principal del DVR. El
 DVR suele enviarlo en H.265 con la mitad del ancho (1080N), así que Home
-Assistant lo convierte a H.264 en 1080p, que se reproduce en cualquier navegador
-y con la proporción correcta. La conversión usa unas tres cuartas partes de un
+Assistant lo convierte a H.264 con 1080 líneas, con el mismo formato que el SD,
+que se reproduce en cualquier navegador. La conversión usa unas tres cuartas partes de un
 núcleo del procesador mientras alguien mira y se detiene 30 segundos después de
 que nadie mira. La elección queda guardada en ese navegador.
 

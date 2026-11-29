@@ -46,7 +46,7 @@ an **Add to dashboard** button there.
 
 The **SD/HD** button on a live camera switches to the DVR's main stream. The DVR
 often sends it as H.265 at half width (1080N), so Home Assistant converts it to
-1080p H.264, which every browser plays in the right shape. That conversion uses
+H.264 at 1080 lines, the same shape as SD, which every browser plays. That conversion uses
 about three quarters of one processor core while someone watches, and stops 30
 seconds after nobody does. The choice is remembered in that browser.
 
