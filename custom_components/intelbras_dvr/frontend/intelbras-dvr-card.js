@@ -19,15 +19,6 @@ const LOADING_LOGO = "/static/images/home-assistant-logo-loading.svg";
 // and counts as dead once frozen this long.
 const HD_START = 25000;
 const HD_STALL = 12000;
-const QUALITY_KEY = "intelbras_dvr.quality";
-
-function storedQuality() {
-  try {
-    return localStorage.getItem(QUALITY_KEY) === "hd" ? "hd" : "sd";
-  } catch (_) {
-    return "sd";
-  }
-}
 // That logo held still and in red; the instance only serves the animated one.
 const FAILED_LOGO = `<svg viewBox="0 0 120 120" aria-hidden="true">
   <g transform="matrix(1.5 0 0 1.5 -45 -14.45)">
@@ -251,7 +242,8 @@ class IntelbrasDvrCard extends HTMLElement {
     this._solo = null;
     this._soloFull = false;
     this._fromTap = false;
-    this._quality = storedQuality();
+    // A camera always opens in SD: HD costs a conversion, so it runs only while asked for.
+    this._quality = "sd";
     this._hd = null;
   }
 
@@ -290,6 +282,12 @@ class IntelbrasDvrCard extends HTMLElement {
     if (this._hass && this._view === "rec" && !this._tick) this._startTick();
     if (this._lives.size && !this._liveTick) this._startLiveCheck();
     if (this._parts) this._syncHd(this._hdCell());
+    // A phone that leaves the app stops HD at once; coming back to the camera resumes it.
+    this._onVisible = () => {
+      if (document.visibilityState === "hidden") this._dropHd();
+      else if (this._parts) this._syncHd(this._hdCell());
+    };
+    document.addEventListener("visibilitychange", this._onVisible);
   }
 
   disconnectedCallback() {
@@ -299,7 +297,9 @@ class IntelbrasDvrCard extends HTMLElement {
     this._tick = null;
     clearInterval(this._liveTick);
     this._liveTick = null;
+    document.removeEventListener("visibilitychange", this._onVisible);
     this._dropHd();
+    this._quality = "sd";
   }
 
   getCardSize() {
@@ -466,6 +466,7 @@ class IntelbrasDvrCard extends HTMLElement {
 
   _render() {
     this._skeleton();
+    if (this._view !== "rec" || this._all) this._quality = "sd";
     this._player = null;
     this._parts = null;
     const card = this._card;
@@ -1174,9 +1175,6 @@ class IntelbrasDvrCard extends HTMLElement {
 
   _toggleQuality() {
     this._quality = this._quality === "hd" ? "sd" : "hd";
-    try {
-      localStorage.setItem(QUALITY_KEY, this._quality);
-    } catch (_) { /* private mode: this card still remembers */ }
     this._syncHd(this._hdCell());
   }
 
@@ -1191,17 +1189,17 @@ class IntelbrasDvrCard extends HTMLElement {
     button.setAttribute("aria-label", button.title);
   }
 
+  // HD is a subscription: unsubscribing, or the app dropping its connection, stops the conversion.
   async _openHd(cell, channel) {
     const holder = document.createElement("div");
     holder.className = "stream hd waiting";
-    const hd = { cell, channel, holder, player: null, ready: false, time: -1, moved: 0 };
+    const hd = { cell, channel, holder, player: null, url: null, unsub: null, ready: false, time: -1, moved: 0 };
     this._hd = hd;
     if (cell.live) cell.live.holder.after(holder);
     else cell.badge.before(holder);
     hd.timer = setTimeout(() => !hd.ready && this._hdFailed(hd), HD_START);
-    let answer;
     try {
-      answer = await this._hass.callWS({
+      hd.unsub = await this._hass.connection.subscribeMessage((event) => this._hdSource(hd, event.url), {
         type: "intelbras_dvr/live/start",
         channel,
         ...(this._rec.entry ? { entry_id: this._rec.entry } : {}),
@@ -1210,16 +1208,29 @@ class IntelbrasDvrCard extends HTMLElement {
       this._hdFailed(hd);
       return;
     }
-    if (this._hd !== hd) return;
-    hd.player = this._hdPlayer(answer.url, () => this._hdFailed(hd));
-    holder.append(hd.player);
+    if (this._hd !== hd) this._release(hd);
+  }
+
+  // A reconnected socket subscribes again and may get a new conversion.
+  _hdSource(hd, url) {
+    if (this._hd !== hd || hd.url === url) return;
+    hd.url = url;
+    if (hd.player) hd.player.remove();
+    hd.player = this._hdPlayer(url, () => this._hdFailed(hd));
+    hd.holder.append(hd.player);
     this._onPlaying(hd.player, () => {
       if (this._hd !== hd || hd.ready) return;
       hd.ready = true;
       hd.moved = Date.now();
-      holder.classList.remove("waiting");
+      hd.holder.classList.remove("waiting");
       this._paintQuality();
     });
+  }
+
+  _release(hd) {
+    const unsub = hd.unsub;
+    hd.unsub = null;
+    if (unsub) Promise.resolve(unsub()).catch(() => {});
   }
 
   _hdPlayer(url, onError) {
@@ -1272,6 +1283,7 @@ class IntelbrasDvrCard extends HTMLElement {
     if (!hd) return;
     this._hd = null;
     clearTimeout(hd.timer);
+    this._release(hd);
     hd.holder.remove();
     // A plain video keeps downloading after it leaves the page.
     if (hd.player && hd.player.tagName === "VIDEO") {

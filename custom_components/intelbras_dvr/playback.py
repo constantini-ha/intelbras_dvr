@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import tempfile
 import time
 import urllib.parse
@@ -234,7 +235,7 @@ class Playback:
 
 
 class LiveHd(Playback):
-    """The main stream of one channel, live, as H.264 at 16:9 for every browser."""
+    """The main stream of one channel, live, as H.264 in the live cells' 3:2, for every browser."""
 
     live = True
     idle = LIVE_IDLE_SECONDS
@@ -243,6 +244,8 @@ class LiveHd(Playback):
         super().__init__(hass, None, channel, None, None)
         self.entry_id = entry_id
         self.source = source
+        # One per websocket subscription; the last one to go stops the conversion.
+        self.viewers: set[object] = set()
 
     @property
     def running(self) -> bool:
@@ -448,7 +451,11 @@ async def websocket_stop(hass, connection, msg):
 )
 @websocket_api.async_response
 async def websocket_live(hass, connection, msg):
-    """Start (or join) the live HD of a channel; it stops a while after nobody watches."""
+    """Watch the live HD of a channel as a subscription.
+
+    Unsubscribing, or the app closing its connection, stops the conversion at once when nobody
+    else watches; the idle sweep only catches a phone that went silent with the socket open.
+    """
     entry, _client = _loaded_entry(hass, msg.get("entry_id"))
     if entry is None:
         connection.send_error(msg["id"], "not_loaded", "DVR not loaded")
@@ -458,7 +465,36 @@ async def websocket_live(hass, connection, msg):
     except PlaybackError as err:
         connection.send_error(msg["id"], "live_failed", str(err))
         return
-    connection.send_result(msg["id"], {"url": session.url, "token": session.token})
+    viewer = object()
+    session.viewers.add(viewer)
+
+    @callback
+    def release() -> None:
+        session.viewers.discard(viewer)
+        if not session.viewers:
+            hass.async_create_task(async_close_session(hass, session.token))
+
+    connection.subscriptions[msg["id"]] = release
+    connection.send_result(msg["id"])
+    connection.send_message(
+        websocket_api.event_message(msg["id"], {"url": session.url, "token": session.token})
+    )
+
+
+def _kill_orphans() -> int:
+    """Conversions left running by a Home Assistant that died without stopping them."""
+    mark = os.path.join(tempfile.gettempdir(), f"{DOMAIN}_")
+    killed = 0
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as handle:
+                args = handle.read().decode(errors="replace").split("\0")
+            if "ffmpeg" in os.path.basename(args[0]) and any(arg.startswith(mark) for arg in args):
+                os.kill(int(pid), signal.SIGKILL)
+                killed += 1
+        except OSError:
+            continue
+    return killed
 
 
 @callback
@@ -480,4 +516,10 @@ def async_setup_playback(hass: HomeAssistant) -> None:
             await async_close_session(hass, token)
 
     async_track_time_interval(hass, sweep, timedelta(seconds=10))
+
+    async def clean(_event=None) -> None:
+        if killed := await hass.async_add_executor_job(_kill_orphans):
+            _LOGGER.warning("Stopped %s conversions left running by a previous start", killed)
+
+    hass.async_create_background_task(clean(), f"{DOMAIN} orphans")
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, close_all)
