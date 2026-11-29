@@ -47,9 +47,10 @@ ali o formulário de credenciais e o botão **Adicionar ao painel**.
 O botão **SD/HD** numa câmera ao vivo troca para o stream principal do DVR. O
 DVR costuma mandá-lo em H.265 com metade da largura (1080N), então o Home
 Assistant converte para H.264 com 1080 linhas, no mesmo formato do SD, que toca em
-qualquer navegador. A conversão usa uns três quartos de um núcleo do processador
-enquanto alguém assiste e para 30 segundos depois que ninguém assiste. A escolha
-fica guardada naquele navegador.
+qualquer navegador. A câmera sempre abre em SD: a conversão só roda depois de
+um toque em HD, usa uns três quartos de um núcleo do processador e para assim que
+ninguém assiste (voltou para SD ou para o mosaico, fechou o app ou deixou em
+segundo plano).
 
 A mesma tela é um card de dashboard. Escolha **Câmeras do DVR Intelbras** no
 seletor de cards, ou escreva à mão:

@@ -174,16 +174,26 @@
   is `intelbras_dvr/live/start`: `LiveHd` in `playback.py` runs ffmpeg on the main stream's RTSP
   (here 960x1080 H.265 with no aspect flag, so played as is it is squeezed and H.265 does not play
   everywhere) and serves 1620x1080 H.264 HLS, 1 s segments, sliding window, through the same view as
-  recordings. One conversion per channel, shared; it stops `LIVE_IDLE_SECONDS` after the last
-  request (sweep every 10 s), so the card never stops it. Measured on the N100: superfast CRF 28 is
+  recordings. One conversion per channel, shared. Measured on the N100: superfast CRF 28 is
   72% of one core and 2.8 Mbps; ultrafast CRF 26 was 64% and 5 Mbps.
+- From 0.14.0 `live/start` is a subscription (`connection.subscriptions[msg_id] = release`, then the
+  url as an event; the card uses `connection.subscribeMessage`). Each subscription is a viewer of
+  the session; unsubscribing or the socket closing (app killed) releases it, and the last viewer
+  stops ffmpeg at once. The card unsubscribes on SD, Mosaico, leaving live, `disconnectedCallback`
+  and `visibilitychange` hidden (resumes on visible). `LIVE_IDLE_SECONDS` stays as a net for a phone
+  that went silent with its socket open. A resubscribe after a reconnect may hand a new url:
+  `_hdSource` swaps the player. At the first setup `_kill_orphans` SIGKILLs ffmpeg processes whose
+  arguments point into a `<tmp>/intelbras_dvr_*` folder, left by a Home Assistant that died
+  without stopping them. Tests: `~/ha-work/tools/pw-dvr-release.mjs <WxH>` (background, Mosaico,
+  browser killed; counts ffmpeg with `-hls_time 1` in `ps`) and `pw-dvr-share.mjs` (two viewers).
 - HD loads invisible (`.hd.waiting`) over the SD picture, which keeps playing; at its first frame it
   shows. SD under it is what makes SD/HD and Mosaico instant. HD is 3:2 like the substream (352x240
   shown in the 3:2 live cell): in 0.13.0 it was 16:9 and the cell turned 16:9 with it, and on a phone
   (width fixed) the owner read the shorter picture as "HD makes it smaller". The true shape is 16:9;
   the live view has always been 3:2, so HD matches it and the switch only changes sharpness.
-  No first frame in `HD_START`, or frozen for `HD_STALL`, drops back to SD with a toast. The
-  choice is `localStorage["intelbras_dvr.quality"]`.
+  No first frame in `HD_START`, or frozen for `HD_STALL`, drops back to SD with a toast. A camera
+  always opens in SD (owner's choice: no conversion unless asked); `_render` resets it outside the
+  single camera view and `disconnectedCallback` resets it too. 0.13 remembered HD in localStorage.
 - ffmpeg prints the input URL in its errors: `_watch` strips the credentials before logging. A test
   that runs ffmpeg itself must not echo its command either (a `TimeoutExpired` prints it).
 - SD/HD test: `~/ha-work/tools/pw-dvr-hd.mjs <WxH>` (finger taps, HD resolution and time, SD video
