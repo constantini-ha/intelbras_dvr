@@ -27,7 +27,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .camera import rtsp_url
+from .const import DOMAIN, MAIN_SUBTYPE
 from .dvr import IntelbrasClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,6 +51,10 @@ WIDTHS = (640, 960)
 SPEEDS = (1, 2, 4, 8)
 # A faster speed is made here, at a steady frame rate, so the browser always plays at 1x.
 FAST_FPS = 15
+# Live HD is the main stream at 1080p and 15 fps: about 3/4 of one N100 core while someone watches.
+LIVE_WIDTH = 1920
+LIVE_FPS = 15
+LIVE_IDLE_SECONDS = 30
 
 
 def _scale(width: int) -> str:
@@ -76,6 +81,9 @@ def _ffmpeg(hass: HomeAssistant) -> str:
 
 class Playback:
     """One recording being converted for one player."""
+
+    live = False
+    idle = IDLE_SECONDS
 
     def __init__(
         self,
@@ -136,6 +144,9 @@ class Playback:
         self._task = self.hass.async_create_background_task(
             self._feed(), f"{DOMAIN} playback {self.token[:6]}"
         )
+        await self._ready()
+
+    async def _ready(self) -> None:
         playlist = os.path.join(self.folder, PLAYLIST)
         deadline = time.monotonic() + START_TIMEOUT
         while time.monotonic() < deadline:
@@ -220,6 +231,59 @@ class Playback:
             await self.hass.async_add_executor_job(shutil.rmtree, self.folder, True)
 
 
+class LiveHd(Playback):
+    """The main stream of one channel, live, as H.264 at 16:9 for every browser."""
+
+    live = True
+    idle = LIVE_IDLE_SECONDS
+
+    def __init__(self, hass: HomeAssistant, entry_id: str, source: str, channel: int) -> None:
+        super().__init__(hass, None, channel, None, None, LIVE_WIDTH)
+        self.entry_id = entry_id
+        self.source = source
+
+    @property
+    def running(self) -> bool:
+        return not self._closed and self._proc is not None and self._proc.returncode is None
+
+    async def async_start(self) -> None:
+        self.folder = await self.hass.async_add_executor_job(
+            tempfile.mkdtemp, None, f"{DOMAIN}_"
+        )
+        self._proc = await asyncio.create_subprocess_exec(
+            _ffmpeg(self.hass),
+            "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-rtsp_transport", "tcp", "-timeout", "10000000", "-i", self.source,
+            "-an", "-vf", f"fps={LIVE_FPS},{_scale(LIVE_WIDTH)}",
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "26",
+            "-pix_fmt", "yuv420p", "-g", str(LIVE_FPS), "-sc_threshold", "0",
+            "-f", "hls", "-hls_time", "1", "-hls_list_size", "6",
+            "-hls_flags", "delete_segments+independent_segments",
+            "-hls_segment_filename", os.path.join(self.folder, "s%05d.ts"),
+            os.path.join(self.folder, PLAYLIST),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        self._task = self.hass.async_create_background_task(
+            self._watch(), f"{DOMAIN} live {self.channel}"
+        )
+        await self._ready()
+
+    async def _watch(self) -> None:
+        tail: list[str] = []
+        # Read all along: a full pipe would stall ffmpeg.
+        async for line in self._proc.stderr:
+            tail = [*tail[-3:], line.decode(errors="replace").strip()]
+        await self._proc.wait()
+        if self._closed:
+            return
+        # ffmpeg names the input in its errors, password included.
+        text = re.sub(r"//[^/@\s]*@", "//", " | ".join(tail))
+        self.error = text[-300:] or f"ffmpeg exited with {self._proc.returncode}"
+        _LOGGER.warning("Live HD of channel %s stopped: %s", self.channel, self.error)
+
+
 def _sessions(hass: HomeAssistant) -> dict[str, Playback]:
     return hass.data.setdefault(SESSIONS, {})
 
@@ -244,14 +308,29 @@ async def async_open_session(
     end = min(end, start + timedelta(seconds=MAX_WINDOW), now)
     if end <= start:
         raise PlaybackError("nothing recorded there yet")
+    session = Playback(hass, client, channel, start, end, width, speed)
+    return await _open(hass, session)
+
+
+async def _open(hass: HomeAssistant, session: Playback) -> Playback:
     sessions = _sessions(hass)
     while len(sessions) >= MAX_SESSIONS:
         oldest = min(sessions.values(), key=lambda item: item.seen)
         await async_close_session(hass, oldest.token)
-    session = Playback(hass, client, channel, start, end, width, speed)
     await session.async_start()
     sessions[session.token] = session
     return session
+
+
+async def async_open_live(hass: HomeAssistant, entry, channel: int) -> LiveHd:
+    """The live HD of a channel; everyone watching it shares one conversion."""
+    for session in _sessions(hass).values():
+        if isinstance(session, LiveHd) and session.running and (
+            session.entry_id, session.channel
+        ) == (entry.entry_id, channel):
+            return session
+    source = rtsp_url(entry, channel, MAIN_SUBTYPE)
+    return await _open(hass, LiveHd(hass, entry.entry_id, source, channel))
 
 
 class PlaybackView(HomeAssistantView):
@@ -274,10 +353,11 @@ class PlaybackView(HomeAssistantView):
                 text = await hass.async_add_executor_job(_read_text, path)
             except OSError as err:
                 raise web.HTTPNotFound from err
-            # Without this, players open an unfinished playlist at its newest end.
-            text = text.replace(
-                "#EXTM3U", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES", 1
-            )
+            # Without this, players open an unfinished recording at its newest end.
+            if not session.live:
+                text = text.replace(
+                    "#EXTM3U", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES", 1
+                )
             return web.Response(
                 text=text,
                 content_type="application/vnd.apple.mpegurl",
@@ -294,13 +374,17 @@ def _read_text(path: str) -> str:
         return handle.read()
 
 
-def _entry_client(hass: HomeAssistant, entry_id: str | None):
+def _loaded_entry(hass: HomeAssistant, entry_id: str | None):
     loaded = hass.data.get(DOMAIN, {})
     for entry in hass.config_entries.async_entries(DOMAIN):
         data = loaded.get(entry.entry_id)
         if data and "client" in data and entry_id in (None, entry.entry_id):
-            return data["client"]
-    return None
+            return entry, data["client"]
+    return None, None
+
+
+def _entry_client(hass: HomeAssistant, entry_id: str | None):
+    return _loaded_entry(hass, entry_id)[1]
 
 
 @websocket_api.websocket_command(
@@ -353,22 +437,45 @@ async def websocket_stop(hass, connection, msg):
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/live/start",
+        vol.Required("channel"): vol.All(int, vol.Range(min=1)),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_live(hass, connection, msg):
+    """Start (or join) the live HD of a channel; it stops a while after nobody watches."""
+    entry, _client = _loaded_entry(hass, msg.get("entry_id"))
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "DVR not loaded")
+        return
+    try:
+        session = await async_open_live(hass, entry, msg["channel"])
+    except PlaybackError as err:
+        connection.send_error(msg["id"], "live_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"url": session.url, "token": session.token})
+
+
 @callback
 def async_setup_playback(hass: HomeAssistant) -> None:
     """Register the view, the commands and the sweep of forgotten sessions."""
     hass.http.register_view(PlaybackView)
     websocket_api.async_register_command(hass, websocket_start)
     websocket_api.async_register_command(hass, websocket_stop)
+    websocket_api.async_register_command(hass, websocket_live)
 
     async def sweep(_now=None) -> None:
-        limit = time.monotonic() - IDLE_SECONDS
+        now = time.monotonic()
         for token, session in list(_sessions(hass).items()):
-            if session.seen < limit:
+            if session.seen < now - session.idle:
                 await async_close_session(hass, token)
 
     async def close_all(_event) -> None:
         for token in list(_sessions(hass)):
             await async_close_session(hass, token)
 
-    async_track_time_interval(hass, sweep, timedelta(seconds=60))
+    async_track_time_interval(hass, sweep, timedelta(seconds=10))
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, close_all)

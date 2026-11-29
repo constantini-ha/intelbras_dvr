@@ -23,6 +23,8 @@ DEFAULT_SCAN_INTERVAL = 300  # segundos
 SNAPSHOT_CGI = "/cgi-bin/snapshot.cgi?channel={channel}"
 MEDIAFILEFIND_CGI = "/cgi-bin/mediaFileFind.cgi"
 RTSP_PATH = "/cam/realmonitor?channel={channel}&subtype={subtype}"
+# The main stream: full resolution, often H.265 and 1080N (half width).
+MAIN_SUBTYPE = 0
 RTSP_PLAYBACK_PATH = "/cam/playback?channel={channel}&starttime={start}&endtime={end}"
 
 # Media browser de gravações

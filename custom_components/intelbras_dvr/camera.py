@@ -24,6 +24,20 @@ from .coordinator import IntelbrasCoordinator
 from .dvr import IntelbrasClient
 
 
+def rtsp_url(entry: ConfigEntry, channel: int, subtype: int | None = None) -> str:
+    """The RTSP address of one channel, with the entry's credentials."""
+    user = urllib.parse.quote(entry.data[CONF_USERNAME], safe="")
+    pwd = urllib.parse.quote(entry.data[CONF_PASSWORD], safe="")
+    port = entry.options.get(CONF_RTSP_PORT, entry.data.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT))
+    if subtype is None:
+        subtype = entry.options.get(
+            CONF_RTSP_SUBTYPE, entry.data.get(CONF_RTSP_SUBTYPE, DEFAULT_RTSP_SUBTYPE)
+        )
+    return f"rtsp://{user}:{pwd}@{entry.data[CONF_HOST]}:{port}" + RTSP_PATH.format(
+        channel=channel, subtype=subtype
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -82,17 +96,4 @@ class IntelbrasCamera(Camera):
         return await self._client.snapshot(self._channel)
 
     async def stream_source(self) -> str | None:
-        user = urllib.parse.quote(self._entry.data[CONF_USERNAME], safe="")
-        pwd = urllib.parse.quote(self._entry.data[CONF_PASSWORD], safe="")
-        host = self._entry.data[CONF_HOST]
-        port = self._entry.options.get(
-            CONF_RTSP_PORT, self._entry.data.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT)
-        )
-        subtype = self._entry.options.get(
-            CONF_RTSP_SUBTYPE,
-            self._entry.data.get(CONF_RTSP_SUBTYPE, DEFAULT_RTSP_SUBTYPE),
-        )
-        return (
-            f"rtsp://{user}:{pwd}@{host}:{port}"
-            + RTSP_PATH.format(channel=self._channel, subtype=subtype)
-        )
+        return rtsp_url(self._entry, self._channel)

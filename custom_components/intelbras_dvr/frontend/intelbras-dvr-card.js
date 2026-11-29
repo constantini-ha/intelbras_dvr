@@ -15,6 +15,19 @@ const LIVE_CHECK = 700;
 const STALL = 45000;
 const RETRY = 30000;
 const LOADING_LOGO = "/static/images/home-assistant-logo-loading.svg";
+// HD is the DVR's main stream converted on the server; it gets this long for a first frame,
+// and counts as dead once frozen this long.
+const HD_START = 25000;
+const HD_STALL = 12000;
+const QUALITY_KEY = "intelbras_dvr.quality";
+
+function storedQuality() {
+  try {
+    return localStorage.getItem(QUALITY_KEY) === "hd" ? "hd" : "sd";
+  } catch (_) {
+    return "sd";
+  }
+}
 // That logo held still and in red; the instance only serves the animated one.
 const FAILED_LOGO = `<svg viewBox="0 0 120 120" aria-hidden="true">
   <g transform="matrix(1.5 0 0 1.5 -45 -14.45)">
@@ -136,6 +149,18 @@ const STYLE = `
     padding:3px 9px; border-radius:10px; background:rgba(0,0,0,.55); color:#fff; font-size:12px;
     pointer-events:none }
   .badge::before { content:""; width:7px; height:7px; border-radius:50%; background:#ff4d4d }
+  .quality { position:absolute; right:8px; top:8px; display:none; min-height:32px; padding:0 12px;
+    border-radius:16px; background:rgba(0,0,0,.55); color:#fff; font-size:12px; font-weight:600;
+    letter-spacing:.04em }
+  .rec.single .player.live > .quality { display:inline-flex }
+  .quality.on { background:var(--primary-color); color:var(--text-primary-color) }
+  .quality.busy { animation:hd-wait .8s ease-in-out infinite alternate }
+  @keyframes hd-wait { to { opacity:.45 } }
+  /* HD loads invisible over the SD picture, which keeps playing until HD has a frame. */
+  .hd.waiting { opacity:0 }
+  .hd > .video { position:absolute; inset:0; display:block; width:100%; height:100% }
+  .rec .grid.live.hd { --aspect:1.7778 }
+  .rec .grid.live.hd > .player { aspect-ratio:16/9 }
   .chips { display:flex; gap:6px; padding:10px 12px 0; overflow-x:auto; scrollbar-width:none }
   .chips::-webkit-scrollbar { display:none }
   .pill { flex:none; min-height:36px; padding:0 14px; border-radius:18px; font-size:13px;
@@ -228,6 +253,8 @@ class IntelbrasDvrCard extends HTMLElement {
     this._solo = null;
     this._soloFull = false;
     this._fromTap = false;
+    this._quality = storedQuality();
+    this._hd = null;
   }
 
   setConfig(config) {
@@ -264,6 +291,7 @@ class IntelbrasDvrCard extends HTMLElement {
     document.addEventListener("keydown", this._onKey);
     if (this._hass && this._view === "rec" && !this._tick) this._startTick();
     if (this._lives.size && !this._liveTick) this._startLiveCheck();
+    if (this._parts) this._syncHd(this._hdCell());
   }
 
   disconnectedCallback() {
@@ -273,6 +301,7 @@ class IntelbrasDvrCard extends HTMLElement {
     this._tick = null;
     clearInterval(this._liveTick);
     this._liveTick = null;
+    this._dropHd();
   }
 
   getCardSize() {
@@ -699,6 +728,7 @@ class IntelbrasDvrCard extends HTMLElement {
   }
 
   _renderLive(body) {
+    this._syncHd(null);
     const cameras = this._cameras();
     this._shown = cameras.join();
     this._grid.classList.add("live");
@@ -1104,7 +1134,11 @@ class IntelbrasDvrCard extends HTMLElement {
   // The loader stays over a new player until its first picture.
   _veil(player) {
     const busy = this._busy();
-    const done = () => busy.remove();
+    this._onPlaying(player, () => busy.remove());
+    return busy;
+  }
+
+  _onPlaying(player, done) {
     const hook = () => {
       const video = this._video(player);
       if (!video) return false;
@@ -1114,7 +1148,146 @@ class IntelbrasDvrCard extends HTMLElement {
       return true;
     };
     if (!hook()) Promise.resolve(player.updateComplete).then(() => hook() || setTimeout(hook, 300));
-    return busy;
+  }
+
+  _hdCell() {
+    const parts = this._parts;
+    const live = parts && !this._all && this._showsLive() && this._channelCamera(this._rec.channel);
+    return live ? parts.cell : null;
+  }
+
+  // The SD/HD switch on the camera view's live picture; HD is the main stream at 1080p.
+  _syncHd(cell) {
+    if (!this._qualityButton) {
+      this._qualityButton = this._button("", "SD", (ev) => {
+        ev.stopPropagation();
+        this._toggleQuality();
+      }, { cls: "quality" });
+    }
+    const button = this._qualityButton;
+    if (!cell) button.remove();
+    else if (button.parentNode !== cell.el) cell.el.append(button);
+    const channel = cell && this._quality === "hd" ? this._rec.channel : null;
+    const hd = this._hd;
+    if (hd && (hd.cell !== cell || hd.channel !== channel)) this._dropHd();
+    if (channel != null && !this._hd) this._openHd(cell, channel);
+    this._paintQuality();
+  }
+
+  _toggleQuality() {
+    this._quality = this._quality === "hd" ? "sd" : "hd";
+    try {
+      localStorage.setItem(QUALITY_KEY, this._quality);
+    } catch (_) { /* private mode: this card still remembers */ }
+    this._syncHd(this._hdCell());
+  }
+
+  _paintQuality() {
+    const button = this._qualityButton;
+    if (!button) return;
+    const hd = this._hd;
+    button.querySelector("span").textContent = this._quality === "hd" ? "HD" : "SD";
+    button.classList.toggle("on", !!hd && hd.ready);
+    button.classList.toggle("busy", !!hd && !hd.ready);
+    button.title = this._t(this._quality === "hd" ? "quality_hd" : "quality_sd");
+    button.setAttribute("aria-label", button.title);
+    this._grid.classList.toggle("hd", !!hd && hd.ready);
+  }
+
+  async _openHd(cell, channel) {
+    const holder = document.createElement("div");
+    holder.className = "stream hd waiting";
+    const hd = { cell, channel, holder, player: null, ready: false, time: -1, moved: 0 };
+    this._hd = hd;
+    if (cell.live) cell.live.holder.after(holder);
+    else cell.badge.before(holder);
+    hd.timer = setTimeout(() => !hd.ready && this._hdFailed(hd), HD_START);
+    let answer;
+    try {
+      answer = await this._hass.callWS({
+        type: "intelbras_dvr/live/start",
+        channel,
+        ...(this._rec.entry ? { entry_id: this._rec.entry } : {}),
+      });
+    } catch (err) {
+      this._hdFailed(hd);
+      return;
+    }
+    if (this._hd !== hd) return;
+    hd.player = this._hdPlayer(answer.url, () => this._hdFailed(hd));
+    holder.append(hd.player);
+    this._onPlaying(hd.player, () => {
+      if (this._hd !== hd || hd.ready) return;
+      hd.ready = true;
+      hd.moved = Date.now();
+      holder.classList.remove("waiting");
+      this._paintQuality();
+    });
+  }
+
+  _hdPlayer(url, onError) {
+    // Safari plays HLS by itself; elsewhere Home Assistant's player.
+    const apple = (navigator.vendor || "").startsWith("Apple") &&
+      document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
+    const own = !apple && customElements.get("ha-hls-player");
+    const player = document.createElement(own ? "ha-hls-player" : "video");
+    player.className = "video";
+    player.controls = false;
+    player.muted = true;
+    if (own) {
+      player.hass = this._hass;
+      player.autoPlay = true;
+      player.playsInline = true;
+      player.url = url;
+    } else {
+      player.autoplay = true;
+      player.playsInline = true;
+      player.setAttribute("playsinline", "");
+      player.addEventListener("error", onError);
+      player.src = url;
+    }
+    return player;
+  }
+
+  // A frozen HD picture (the DVR or the conversion stopped) gives way to SD.
+  _checkHd() {
+    const hd = this._hd;
+    const video = hd && hd.ready ? this._video(hd.player) : null;
+    if (!video) return;
+    if (video.currentTime !== hd.time) {
+      hd.time = video.currentTime;
+      hd.moved = Date.now();
+    } else if (Date.now() - hd.moved > HD_STALL) {
+      this._hdFailed(hd);
+    }
+  }
+
+  _hdFailed(hd) {
+    if (this._hd !== hd) return;
+    this._dropHd();
+    this._quality = "sd";
+    this._paintQuality();
+    this._toast(this._t("hd_failed"));
+  }
+
+  _dropHd() {
+    const hd = this._hd;
+    if (!hd) return;
+    this._hd = null;
+    clearTimeout(hd.timer);
+    hd.holder.remove();
+    // A plain video keeps downloading after it leaves the page.
+    if (hd.player && hd.player.tagName === "VIDEO") {
+      hd.player.removeAttribute("src");
+      hd.player.load();
+    }
+    this._paintQuality();
+  }
+
+  _toast(message) {
+    this.dispatchEvent(new CustomEvent("hass-notification", {
+      detail: { message }, bubbles: true, composed: true,
+    }));
   }
 
   _isLive() {
@@ -1129,6 +1302,7 @@ class IntelbrasDvrCard extends HTMLElement {
   _onTick() {
     const rec = this._rec;
     if (this._view !== "rec" || !this._parts) return;
+    this._checkHd();
     const video = this._video();
     if (this._isToday() && Date.now() - (this._refreshed || 0) > 120000) this._refreshRanges();
     if (video && rec.at != null) this._holdRate(video);
@@ -1327,6 +1501,7 @@ class IntelbrasDvrCard extends HTMLElement {
       }
     }
     if (!camera) this._paint(cell, null, nodes);
+    this._syncHd(camera && !this._all ? cell : null);
     if (this._all) for (const other of this._others) this._fillOther(other);
     this._syncControls();
   }
